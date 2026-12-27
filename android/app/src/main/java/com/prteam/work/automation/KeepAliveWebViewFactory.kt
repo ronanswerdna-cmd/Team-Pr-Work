@@ -19,6 +19,10 @@ object KeepAliveWebViewFactory {
     private val cookieFlushExecutor = Executors.newSingleThreadExecutor()
     private val lastCookieFlushAtMs = AtomicLong(0L)
 
+    // User-Agent Chrome Android officiel pour que le bouton "Se connecter" d'Instagram réponde
+    private const val CHROME_MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
     class KeepAliveWebView(context: Context) : WebView(context) {
         @Volatile var keepAwakeInBackground: Boolean = false
         @Volatile var lastPageUrl: String = ""
@@ -37,16 +41,6 @@ object KeepAliveWebViewFactory {
             }
             return super.onTouchEvent(event)
         }
-    }
-
-    fun sanitizeUserAgent(defaultUa: String?): String {
-        if (defaultUa.isNullOrBlank()) return ""
-        return defaultUa
-            .replace("; wv)", ")")
-            .replace("; wv;", ";")
-            .replace(Regex("\\bVersion/\\d+(?:\\.\\d+)*\\s*"), "")
-            .replace(Regex("\\s{2,}"), " ")
-            .trim()
     }
 
     fun resolveDeepLink(rawUrl: String?): String? {
@@ -81,13 +75,13 @@ object KeepAliveWebViewFactory {
         return host == "pr.social" || host.endsWith(".pr.social") ||
                host == "instagram.com" || host.endsWith(".instagram.com") ||
                host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net") ||
-               host.contains("facebook.com")
+               host.contains("facebook.com") || host.contains("fbsbx.com")
     }
 
     private fun flushCookiesAsync() {
         val now = SystemClock.elapsedRealtime()
         val prev = lastCookieFlushAtMs.get()
-        if (now - prev >= 4000L && lastCookieFlushAtMs.compareAndSet(prev, now)) {
+        if (now - prev >= 2000L && lastCookieFlushAtMs.compareAndSet(prev, now)) {
             cookieFlushExecutor.execute {
                 try { CookieManager.getInstance().flush() } catch (_: Exception) {}
             }
@@ -122,15 +116,15 @@ object KeepAliveWebViewFactory {
             domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(false)
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = true
+            mediaPlaybackRequiresUserGesture = false
             offscreenPreRaster = true
-            val cleanUa = sanitizeUserAgent(userAgentString)
-            if (cleanUa.isNotEmpty()) userAgentString = cleanUa
+            userAgentString = CHROME_MOBILE_UA
         }
 
         if (Build.VERSION.SDK_INT >= 26) {
@@ -168,6 +162,15 @@ object KeepAliveWebViewFactory {
                 return false
             }
 
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                flushCookiesAsync()
+                if (!url.isNullOrBlank() && !url.startsWith("about:")) {
+                    (view as? KeepAliveWebView)?.lastPageUrl = url
+                    onPageFinished(site, url)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 flushCookiesAsync()
@@ -186,3 +189,4 @@ object KeepAliveWebViewFactory {
         return webView
     }
 }
+

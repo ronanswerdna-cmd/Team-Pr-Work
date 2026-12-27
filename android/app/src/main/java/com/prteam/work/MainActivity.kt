@@ -3,7 +3,6 @@
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -18,8 +17,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -97,7 +94,6 @@ class MainActivity : Activity(), WebViewAccessor {
         path.endsWith(".json", true) -> "application/json"
         else -> "application/octet-stream"
     }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = COLOR_BACKGROUND
@@ -109,7 +105,7 @@ class MainActivity : Activity(), WebViewAccessor {
         engine = AutoTaskEngine(
             context = this,
             scope = scope,
-            onLog = { level, source, site, message ->
+            onLog = { _, _, site, message ->
                 runOnUiThread {
                     pushAppLog("[$site] $message")
                     setBrowserStatus(message)
@@ -212,7 +208,6 @@ class MainActivity : Activity(), WebViewAccessor {
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun pill(fill: Int, stroke: Int, radius: Int): GradientDrawable =
@@ -257,7 +252,14 @@ class MainActivity : Activity(), WebViewAccessor {
 
         val homeBtn = chromeButton("⌂", "Accueil").apply {
             (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(6)
-            setOnClickListener { browserWeb.loadUrl(GOOGLE_HOME) }
+            setOnClickListener {
+                val homeUrl = when (browserSite) {
+                    SITE_INSTAGRAM -> IG_HOME_URL
+                    SITE_PRSOCIAL -> TASKS_URL
+                    else -> GOOGLE_HOME
+                }
+                browserWeb.loadUrl(homeUrl)
+            }
         }
         topBar.addView(homeBtn)
 
@@ -282,6 +284,16 @@ class MainActivity : Activity(), WebViewAccessor {
             }
         }
         topBar.addView(browserUrlInput)
+
+        val refreshBtn = chromeButton("↻", "Actualiser").apply {
+            (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(6)
+            setOnClickListener {
+                setBrowserStatus("Actualisation en cours…")
+                browserWeb.stopLoading()
+                browserWeb.reload()
+            }
+        }
+        topBar.addView(refreshBtn)
 
         val closeBtn = chromeButton("✕", "Fermer").apply {
             setOnClickListener { closeBrowserFromUser() }
@@ -378,7 +390,6 @@ class MainActivity : Activity(), WebViewAccessor {
         bgIgWeb = web
         return web
     }
-
     private fun openInAppBrowser(url: String, site: String?, closeOnLoginFlow: Boolean) {
         browserSite = site
         closeOnLogin = closeOnLoginFlow
@@ -432,14 +443,15 @@ class MainActivity : Activity(), WebViewAccessor {
         if ((host == "instagram.com" || host.endsWith(".instagram.com")) &&
             closeOnLogin && browserSite == SITE_INSTAGRAM && !path.contains("/accounts/login") && hasInstagramSession()
         ) {
-            // Synchronise aussi le WebView Instagram en arrière-plan
             ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
             completeLogin(SITE_INSTAGRAM)
         }
     }
 
     private fun hasInstagramSession(): Boolean {
-        val cookie = CookieManager.getInstance().getCookie("https://instagram.com") ?: return false
+        val cookie = CookieManager.getInstance().getCookie("https://www.instagram.com")
+            ?: CookieManager.getInstance().getCookie("https://instagram.com")
+            ?: return false
         return cookie.contains("sessionid=") || cookie.contains("ds_user_id=")
     }
 
@@ -589,4 +601,3 @@ class MainActivity : Activity(), WebViewAccessor {
         private const val COLOR_MUTED = 0xFF8D94A1.toInt()
     }
 }
-
