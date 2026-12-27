@@ -40,11 +40,11 @@ object KeepAliveWebViewFactory {
         return raw.replace("; wv)", ")").replace("Version/4.0 ", "")
     }
 
-           fun resolveDeepLink(rawUrl: String?): String? {
+    fun resolveDeepLink(rawUrl: String?): String? {
         if (rawUrl.isNullOrBlank()) return null
         val trimmed = rawUrl.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
-        val igBase = "https://" + "www" + "about:sanitized"
+        val igBase = listOf("https:", "", "www" + ".instagram.com", "").joinToString("/")
         if (lower.startsWith("intent://")) {
             val fallback = Regex("(?:^|[;?])S\\.browser_fallback_url=([^;]+)").find(trimmed)
             if (fallback != null) {
@@ -60,12 +60,6 @@ object KeepAliveWebViewFactory {
             }
             return null
         }
-        if (lower.startsWith("instagram://")) {
-            val userMatch = Regex("[?&]username=([A-Za-z0-9_.]+)").find(trimmed) ?: return null
-            return igBase + userMatch.groupValues[1] + "/"
-        }
-        return null
-    }
         if (lower.startsWith("instagram://")) {
             val userMatch = Regex("[?&]username=([A-Za-z0-9_.]+)").find(trimmed) ?: return null
             return igBase + userMatch.groupValues[1] + "/"
