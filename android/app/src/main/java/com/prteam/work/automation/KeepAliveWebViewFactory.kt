@@ -105,20 +105,21 @@ object KeepAliveWebViewFactory {
         }
         cm.setAcceptThirdPartyCookies(webView, true)
 
-        webView.settings.apply {
+                    webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(false)
+            setSupportMultipleWindows(true)
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = CHROME_MOBILE_UA
+            userAgentString = buildNativeMobileUserAgent(context)
         }
+
 
         if (Build.VERSION.SDK_INT >= 26) {
             webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -170,7 +171,29 @@ object KeepAliveWebViewFactory {
             }
         }
 
-        webView.webChromeClient = object : WebChromeClient() {
+                webView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                val newWebView = WebView(context)
+                newWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                        val popupUrl = req?.url?.toString()
+                        if (!popupUrl.isNullOrBlank() && popupUrl.startsWith("http")) {
+                            view?.loadUrl(popupUrl)
+                        }
+                        return true
+                    }
+                }
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                transport.webView = newWebView
+                resultMsg.sendToTarget()
+                return true
+            }
+
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 onProgress?.invoke(newProgress)
             }
@@ -178,7 +201,4 @@ object KeepAliveWebViewFactory {
             override fun getDefaultVideoPoster(): Bitmap =
                 Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
         }
-
-        return webView
     }
-}

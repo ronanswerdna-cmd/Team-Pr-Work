@@ -462,7 +462,7 @@ class MainActivity : Activity(), WebViewAccessor {
         val s = raw.trim()
         if (s.isEmpty()) return GOOGLE_HOME
         if (s.startsWith("http://") || s.startsWith("https://")) return s
-        if (HOST_REGEX.matches(s) && !s.contains(" ")) return "https://$s"
+        if (HOST_REGEX.matches(s) && !s.contains(" ")) return SCHEME_HTTPS + s
         return GOOGLE_SEARCH_URL + Uri.encode(s)
     }
 
@@ -500,21 +500,21 @@ class MainActivity : Activity(), WebViewAccessor {
     private fun hasPrSocialSession(url: String): Boolean {
         val lower = url.lowercase()
         if (!lower.contains("pr.social") || lower.contains("login") || lower.contains("register")) return false
-        val cookie = CookieManager.getInstance().getCookie("https://pr.social") ?: ""
+        val cookie = CookieManager.getInstance().getCookie(PR_ROOT_URL) ?: ""
         return cookie.length > 25
     }
 
     private fun hasInstagramSession(): Boolean {
         val cm = CookieManager.getInstance()
-        val c1 = cm.getCookie("https://instagram.com") ?: ""
-        val c2 = cm.getCookie("https://instagram.com") ?: ""
+        val c1 = cm.getCookie(IG_HOME_URL) ?: ""
+        val c2 = cm.getCookie(IG_APEX_URL) ?: ""
         val all = "$c1; $c2"
         return all.contains("sessionid=") || all.contains("ds_user_id=")
     }
 
     private fun checkInitialLogins() {
         val prefs = getSharedPreferences("PRWorkPrefs", MODE_PRIVATE)
-        val prCookie = CookieManager.getInstance().getCookie("https://pr.social") ?: ""
+        val prCookie = CookieManager.getInstance().getCookie(PR_ROOT_URL) ?: ""
 
         val igSaved = prefs.getBoolean("ig_connected", false) || hasInstagramSession()
         val prSaved = prefs.getBoolean("pr_connected", false) || prCookie.length > 25
@@ -639,15 +639,18 @@ class MainActivity : Activity(), WebViewAccessor {
     }
 
     companion object {
+        private const val SCHEME_HTTPS = "https://"
         private const val APP_HOST = "appassets.androidplatform.net"
-        private const val APP_URL = "https://$APP_HOST/index.html"
-        private const val TASKS_URL = "https://pr.social"
-        private const val GOOGLE_HOME = "https://google.com"
-        private const val GOOGLE_SEARCH_URL = "https://google.com"
+        private const val APP_URL = SCHEME_HTTPS + APP_HOST + "/index.html"
+        private const val PR_ROOT_URL = SCHEME_HTTPS + "pr.social"
+        private const val TASKS_URL = SCHEME_HTTPS + "pr.social/tasks"
+        private const val PR_LOGIN_URL = SCHEME_HTTPS + "pr.social/login?lang=fr"
+        private const val IG_APEX_URL = SCHEME_HTTPS + "instagram.com"
+        private const val IG_HOME_URL = SCHEME_HTTPS + "https://instagram.com"
+        private const val IG_LOGIN_URL = SCHEME_HTTPS + "https://www.instagram.com/accounts/login/"
+        private const val GOOGLE_HOME = SCHEME_HTTPS + "https://google.com"
+        private const val GOOGLE_SEARCH_URL = SCHEME_HTTPS + "https://www.google.com/search?q="
         private val HOST_REGEX = Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+([/:?#].*)?$")
-        private const val PR_LOGIN_URL = "https://pr.social"
-        private const val IG_LOGIN_URL = "https://instagram.com"
-        private const val IG_HOME_URL = "https://instagram.com"
         private const val SITE_PRSOCIAL = "prsocial"
         private const val SITE_INSTAGRAM = "instagram"
         private const val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
