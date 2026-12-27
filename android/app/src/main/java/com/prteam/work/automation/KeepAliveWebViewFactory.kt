@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.*
 import java.net.URLDecoder
@@ -19,7 +18,6 @@ object KeepAliveWebViewFactory {
     private val cookieFlushExecutor = Executors.newSingleThreadExecutor()
     private val lastCookieFlushAtMs = AtomicLong(0L)
 
-    // User-Agent Chrome Android officiel pour que le bouton "Se connecter" d'Instagram réponde
     private const val CHROME_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
@@ -33,13 +31,6 @@ object KeepAliveWebViewFactory {
             } else {
                 super.onWindowVisibilityChanged(visibility)
             }
-        }
-
-        override fun onTouchEvent(event: MotionEvent?): Boolean {
-            if (event?.actionMasked == MotionEvent.ACTION_DOWN) {
-                parent?.requestDisallowInterceptTouchEvent(true)
-            }
-            return super.onTouchEvent(event)
         }
     }
 
@@ -57,7 +48,7 @@ object KeepAliveWebViewFactory {
             if (beforeIntent.isNotBlank()) {
                 val normalized = Regex("^(?:www\\.)?instagram\\.com/_u/([A-Za-z0-9_.]+)/?")
                     .replace(beforeIntent, "https://instagram.com")
-                val candidate = "https://$normalized"
+                val candidate = if (normalized.startsWith("http")) normalized else "https://$normalized"
                 if (isAllowedHost(candidate)) return candidate
             }
             return null
@@ -78,13 +69,15 @@ object KeepAliveWebViewFactory {
                host.contains("facebook.com") || host.contains("fbsbx.com")
     }
 
+    fun flushCookiesNow() {
+        try { CookieManager.getInstance().flush() } catch (_: Exception) {}
+    }
+
     private fun flushCookiesAsync() {
         val now = SystemClock.elapsedRealtime()
         val prev = lastCookieFlushAtMs.get()
-        if (now - prev >= 2000L && lastCookieFlushAtMs.compareAndSet(prev, now)) {
-            cookieFlushExecutor.execute {
-                try { CookieManager.getInstance().flush() } catch (_: Exception) {}
-            }
+        if (now - prev >= 1000L && lastCookieFlushAtMs.compareAndSet(prev, now)) {
+            cookieFlushExecutor.execute { flushCookiesNow() }
         }
     }
 
@@ -94,7 +87,8 @@ object KeepAliveWebViewFactory {
         site: SiteTarget,
         onPageFinished: (SiteTarget, String) -> Unit,
         onRouteToSite: (SiteTarget, String) -> Unit,
-        onLog: (String, String) -> Unit
+        onLog: (String, String) -> Unit,
+        onProgress: ((Int) -> Unit)? = null
     ): KeepAliveWebView {
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
@@ -123,7 +117,6 @@ object KeepAliveWebViewFactory {
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
             mediaPlaybackRequiresUserGesture = false
-            offscreenPreRaster = true
             userAgentString = CHROME_MOBILE_UA
         }
 
@@ -151,10 +144,6 @@ object KeepAliveWebViewFactory {
                     }
                     return true
                 }
-                if (isMain && !isAllowedHost(targetUrl)) {
-                    onLog("WARN", "Domaine externe bloqué : $targetUrl")
-                    return true
-                }
                 if (isMain && site == SiteTarget.PR_SOCIAL && targetUrl.contains("instagram.com")) {
                     onRouteToSite(SiteTarget.INSTAGRAM, targetUrl)
                     return true
@@ -173,7 +162,7 @@ object KeepAliveWebViewFactory {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                flushCookiesAsync()
+                flushCookiesNow()
                 if (!url.isNullOrBlank() && !url.startsWith("about:")) {
                     (view as? KeepAliveWebView)?.lastPageUrl = url
                     onPageFinished(site, url)
@@ -182,6 +171,10 @@ object KeepAliveWebViewFactory {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                onProgress?.invoke(newProgress)
+            }
+
             override fun getDefaultVideoPoster(): Bitmap =
                 Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
         }
@@ -189,4 +182,3 @@ object KeepAliveWebViewFactory {
         return webView
     }
 }
-

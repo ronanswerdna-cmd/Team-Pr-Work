@@ -64,6 +64,25 @@ class MainActivity : Activity(), WebViewAccessor {
     private var completedTasksCount = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val loginWatcherRunnable = object : Runnable {
+        override fun run() {
+            if (browserOpen && closeOnLogin) {
+                KeepAliveWebViewFactory.flushCookiesNow()
+                val currentUrl = browserWeb.url ?: browserWeb.lastPageUrl
+                if (browserSite == SITE_INSTAGRAM && hasInstagramSession()) {
+                    ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
+                    completeLogin(SITE_INSTAGRAM)
+                    return
+                }
+                if (browserSite == SITE_PRSOCIAL && hasPrSocialSession(currentUrl)) {
+                    completeLogin(SITE_PRSOCIAL)
+                    return
+                }
+                mainHandler.postDelayed(this, 1500L)
+            }
+        }
+    }
+
     private inner class WwwAssetPathHandler : WebViewAssetLoader.PathHandler {
         override fun handle(path: String): WebResourceResponse? {
             val clean = path.trimStart('/').ifEmpty { "index.html" }
@@ -185,11 +204,12 @@ class MainActivity : Activity(), WebViewAccessor {
 
     override fun onPause() {
         super.onPause()
-        CookieManager.getInstance().flush()
+        KeepAliveWebViewFactory.flushCookiesNow()
     }
 
     override fun onDestroy() {
-        CookieManager.getInstance().flush()
+        mainHandler.removeCallbacks(loginWatcherRunnable)
+        KeepAliveWebViewFactory.flushCookiesNow()
         engine.detachAccessor()
         scope.cancel()
         browserWeb.destroy()
@@ -287,11 +307,7 @@ class MainActivity : Activity(), WebViewAccessor {
 
         val refreshBtn = chromeButton("↻", "Actualiser").apply {
             (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(6)
-            setOnClickListener {
-                setBrowserStatus("Actualisation en cours…")
-                browserWeb.stopLoading()
-                browserWeb.reload()
-            }
+            setOnClickListener { forceFastRefresh() }
         }
         topBar.addView(refreshBtn)
 
@@ -322,6 +338,22 @@ class MainActivity : Activity(), WebViewAccessor {
         return layer
     }
 
+    private fun forceFastRefresh() {
+        val target = browserUrlInput.text?.toString()?.trim()?.takeIf { it.startsWith("http") }
+            ?: browserWeb.url
+            ?: when (browserSite) {
+                SITE_INSTAGRAM -> IG_LOGIN_URL
+                SITE_PRSOCIAL -> PR_LOGIN_URL
+                else -> GOOGLE_HOME
+            }
+        browserProgress.progress = 15
+        browserProgress.visibility = View.VISIBLE
+        setBrowserStatus("Actualisation rapide…")
+        browserWeb.stopLoading()
+        browserWeb.clearCache(false)
+        browserWeb.loadUrl(target)
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun buildAppWebView(): WebView {
         val web = WebView(this)
@@ -332,7 +364,7 @@ class MainActivity : Activity(), WebViewAccessor {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
         }
         web.addJavascriptInterface(NativeBridge(), "AndroidBridge")
         web.webViewClient = object : WebViewClient() {
@@ -359,7 +391,9 @@ class MainActivity : Activity(), WebViewAccessor {
             site = SiteTarget.PR_SOCIAL,
             onPageFinished = { site, url ->
                 runOnUiThread {
-                    browserUrlInput.setText(url)
+                    if (!browserUrlInput.hasFocus()) {
+                        browserUrlInput.setText(url)
+                    }
                     handleBrowserPage(url)
                     engine.onPageFinished(site, url)
                 }
@@ -371,6 +405,15 @@ class MainActivity : Activity(), WebViewAccessor {
             },
             onLog = { _, msg ->
                 runOnUiThread { setBrowserStatus(msg) }
+            },
+            onProgress = { progress ->
+                runOnUiThread {
+                    browserProgress.progress = progress
+                    browserProgress.visibility = if (progress in 1..99) View.VISIBLE else View.GONE
+                    if (progress >= 100 && browserStatus.text == "Actualisation rapide…") {
+                        browserStatus.visibility = View.GONE
+                    }
+                }
             }
         )
     }
@@ -397,6 +440,10 @@ class MainActivity : Activity(), WebViewAccessor {
         browserLayer.visibility = View.VISIBLE
         browserUrlInput.setText(url)
         browserWeb.loadUrl(url)
+        mainHandler.removeCallbacks(loginWatcherRunnable)
+        if (closeOnLoginFlow) {
+            mainHandler.postDelayed(loginWatcherRunnable, 1500L)
+        }
     }
 
     private fun openFreeBrowser(url: String?) {
@@ -407,6 +454,7 @@ class MainActivity : Activity(), WebViewAccessor {
     private fun navigateFromAddressBar() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(browserUrlInput.windowToken, 0)
+        browserUrlInput.clearFocus()
         browserWeb.loadUrl(resolveBrowserInput(browserUrlInput.text.toString()))
     }
 
@@ -419,6 +467,7 @@ class MainActivity : Activity(), WebViewAccessor {
     }
 
     private fun hideBrowser() {
+        mainHandler.removeCallbacks(loginWatcherRunnable)
         browserOpen = false
         browserLayer.visibility = View.GONE
     }
@@ -448,11 +497,19 @@ class MainActivity : Activity(), WebViewAccessor {
         }
     }
 
+    private fun hasPrSocialSession(url: String): Boolean {
+        val lower = url.lowercase()
+        if (!lower.contains("pr.social") || lower.contains("login") || lower.contains("register")) return false
+        val cookie = CookieManager.getInstance().getCookie("https://pr.social") ?: ""
+        return cookie.length > 25
+    }
+
     private fun hasInstagramSession(): Boolean {
-        val cookie = CookieManager.getInstance().getCookie("https://www.instagram.com")
-            ?: CookieManager.getInstance().getCookie("https://instagram.com")
-            ?: return false
-        return cookie.contains("sessionid=") || cookie.contains("ds_user_id=")
+        val cm = CookieManager.getInstance()
+        val c1 = cm.getCookie("https://instagram.com") ?: ""
+        val c2 = cm.getCookie("https://instagram.com") ?: ""
+        val all = "$c1; $c2"
+        return all.contains("sessionid=") || all.contains("ds_user_id=")
     }
 
     private fun checkInitialLogins() {
@@ -465,6 +522,7 @@ class MainActivity : Activity(), WebViewAccessor {
         if (igSaved) {
             prefs.edit().putBoolean("ig_connected", true).apply()
             notifyApp("setIgConnected", "true")
+            engine.refreshIgUsername()
         }
         if (prSaved) {
             prefs.edit().putBoolean("pr_connected", true).apply()
@@ -477,7 +535,8 @@ class MainActivity : Activity(), WebViewAccessor {
 
     private fun completeLogin(site: String) {
         closeOnLogin = false
-        CookieManager.getInstance().flush()
+        mainHandler.removeCallbacks(loginWatcherRunnable)
+        KeepAliveWebViewFactory.flushCookiesNow()
         val prefs = getSharedPreferences("PRWorkPrefs", MODE_PRIVATE)
         setBrowserStatus("Connexion confirmée et mémorisée…")
         if (site == SITE_PRSOCIAL) {
@@ -488,12 +547,12 @@ class MainActivity : Activity(), WebViewAccessor {
             prefs.edit().putBoolean("ig_connected", true).apply()
             notifyApp("setIgConnected", "true")
             pushAppLog("Compte INSTAGRAM mémorisé")
+            engine.refreshIgUsername()
         }
         mainHandler.postDelayed({
             if (browserOpen && !engine.state.value.isRunning) hideBrowser()
-        }, 700)
+        }, 600)
     }
-
     private fun startBot() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             pushAppLog("Autorisez 'Superposer aux autres applis' puis cliquez à nouveau sur Démarrer.")
@@ -562,7 +621,7 @@ class MainActivity : Activity(), WebViewAccessor {
                 stopBot()
                 getSharedPreferences("PRWorkPrefs", MODE_PRIVATE).edit().clear().apply()
                 CookieManager.getInstance().removeAllCookies(null)
-                CookieManager.getInstance().flush()
+                KeepAliveWebViewFactory.flushCookiesNow()
                 notifyApp("setPrConnected", "false")
                 notifyApp("setIgConnected", "false")
                 pushAppLog("Comptes réinitialisés. Connectez vos nouveaux comptes.")
