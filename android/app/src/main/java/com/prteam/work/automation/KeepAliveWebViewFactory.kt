@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Message
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.*
@@ -18,9 +19,6 @@ object KeepAliveWebViewFactory {
     private val cookieFlushExecutor = Executors.newSingleThreadExecutor()
     private val lastCookieFlushAtMs = AtomicLong(0L)
 
-    private const val CHROME_MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-
     class KeepAliveWebView(context: Context) : WebView(context) {
         @Volatile var keepAwakeInBackground: Boolean = false
         @Volatile var lastPageUrl: String = ""
@@ -32,6 +30,14 @@ object KeepAliveWebViewFactory {
                 super.onWindowVisibilityChanged(visibility)
             }
         }
+    }
+
+    private fun buildNativeMobileUserAgent(context: Context): String {
+        val raw = try { WebSettings.getDefaultUserAgent(context) } catch (_: Exception) { "" }
+        if (raw.isBlank()) {
+            return "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        }
+        return raw.replace("; wv)", ")").replace("Version/4.0 ", "")
     }
 
     fun resolveDeepLink(rawUrl: String?): String? {
@@ -55,7 +61,7 @@ object KeepAliveWebViewFactory {
         }
         if (lower.startsWith("instagram://")) {
             val userMatch = Regex("[?&]username=([A-Za-z0-9_.]+)").find(trimmed) ?: return null
-            return "https://instagram.com{userMatch.groupValues[1]}/"
+            return "https://" + "https://instagram.com{userMatch.groupValues[1]}/"
         }
         return null
     }
@@ -105,7 +111,7 @@ object KeepAliveWebViewFactory {
         }
         cm.setAcceptThirdPartyCookies(webView, true)
 
-                    webView.settings.apply {
+        webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
@@ -119,7 +125,6 @@ object KeepAliveWebViewFactory {
             mediaPlaybackRequiresUserGesture = false
             userAgentString = buildNativeMobileUserAgent(context)
         }
-
 
         if (Build.VERSION.SDK_INT >= 26) {
             webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -171,12 +176,12 @@ object KeepAliveWebViewFactory {
             }
         }
 
-                webView.webChromeClient = object : WebChromeClient() {
+        webView.webChromeClient = object : WebChromeClient() {
             override fun onCreateWindow(
                 view: WebView?,
                 isDialog: Boolean,
                 isUserGesture: Boolean,
-                resultMsg: android.os.Message?
+                resultMsg: Message?
             ): Boolean {
                 val newWebView = WebView(context)
                 newWebView.webViewClient = object : WebViewClient() {
@@ -201,4 +206,7 @@ object KeepAliveWebViewFactory {
             override fun getDefaultVideoPoster(): Bitmap =
                 Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
         }
+
+        return webView
     }
+}
