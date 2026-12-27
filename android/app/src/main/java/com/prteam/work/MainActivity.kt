@@ -70,7 +70,6 @@ class MainActivity : Activity(), WebViewAccessor {
                 KeepAliveWebViewFactory.flushCookiesNow()
                 val currentUrl = browserWeb.url ?: browserWeb.lastPageUrl
                 if (browserSite == SITE_INSTAGRAM && hasInstagramSession()) {
-                    ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
                     completeLogin(SITE_INSTAGRAM)
                     return
                 }
@@ -148,7 +147,6 @@ class MainActivity : Activity(), WebViewAccessor {
         appWeb = buildAppWebView()
         browserLayer = buildBrowserLayer()
         browserLayer.visibility = View.GONE
-        ensureBackgroundIgWebView()
 
         engine.attachAccessor(this)
 
@@ -438,7 +436,9 @@ class MainActivity : Activity(), WebViewAccessor {
             onRouteToSite = { _, _ -> },
             onLog = { _, _ -> }
         )
-        web.loadUrl(IG_HOME_URL)
+        // Aucun chargement pendant la connexion ni sans session
+        val loggingIn = closeOnLogin && browserSite == SITE_INSTAGRAM
+        if (!loggingIn && hasInstagramSession()) web.loadUrl(IG_HOME_URL)
         bgIgWeb = web
         return web
     }
@@ -448,6 +448,10 @@ class MainActivity : Activity(), WebViewAccessor {
         browserOpen = true
         browserLayer.visibility = View.VISIBLE
         browserUrlInput.setText(url)
+        if (site == SITE_INSTAGRAM && closeOnLoginFlow) {
+            bgIgWeb?.stopLoading()
+            bgIgWeb?.loadUrl("about:blank")
+        }
         browserWeb.loadUrl(url)
         mainHandler.removeCallbacks(loginWatcherRunnable)
         if (closeOnLoginFlow) {
@@ -501,7 +505,6 @@ class MainActivity : Activity(), WebViewAccessor {
         if ((host == "instagram.com" || host.endsWith(".instagram.com")) &&
             closeOnLogin && browserSite == SITE_INSTAGRAM && hasInstagramSession()
         ) {
-            ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
             completeLogin(SITE_INSTAGRAM)
         }
     }
@@ -513,12 +516,12 @@ class MainActivity : Activity(), WebViewAccessor {
         return cookie.length > 25
     }
 
-    private fun hasInstagramSession(): Boolean {
+        private fun hasInstagramSession(): Boolean {
         val cm = CookieManager.getInstance()
         val c1 = cm.getCookie(IG_HOME_URL) ?: ""
         val c2 = cm.getCookie(IG_APEX_URL) ?: ""
         val all = "$c1; $c2"
-        return all.contains("sessionid=") || all.contains("ds_user_id=")
+        return all.contains("sessionid=")
     }
 
     private fun checkInitialLogins() {
@@ -556,6 +559,7 @@ class MainActivity : Activity(), WebViewAccessor {
             prefs.edit().putBoolean("ig_connected", true).apply()
             notifyApp("setIgConnected", "true")
             pushAppLog("Compte INSTAGRAM mémorisé")
+            ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
             engine.refreshIgUsername()
         }
         mainHandler.postDelayed({
@@ -568,7 +572,7 @@ class MainActivity : Activity(), WebViewAccessor {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        ensureBackgroundIgWebView()
+        ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
         browserWeb.loadUrl(TASKS_URL)
         mainHandler.postDelayed({
             engine.start()

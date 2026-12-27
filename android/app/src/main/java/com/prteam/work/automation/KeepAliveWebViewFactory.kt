@@ -31,13 +31,9 @@ object KeepAliveWebViewFactory {
         }
     }
 
-    private fun buildNativeMobileUserAgent(context: Context): String {
-        val raw = try { WebSettings.getDefaultUserAgent(context) } catch (_: Exception) { "" }
-        if (raw.isBlank()) {
-            return "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-        }
-        return raw.replace("; wv)", ")").replace("Version/4.0 ", "")
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private fun buildNativeMobileUserAgent(context: Context): String =
+        "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.6367.82 Mobile Safari/537.36"
 
     fun resolveDeepLink(rawUrl: String?): String? {
         if (rawUrl.isNullOrBlank()) return null
@@ -150,7 +146,11 @@ object KeepAliveWebViewFactory {
                     }
                     return true
                 }
-                if (isMain && site == SiteTarget.PR_SOCIAL && targetUrl.contains("instagram.com")) {
+                // Ne rediriger vers la WebView IG que depuis une page pr.social :
+                // les étapes de connexion Instagram (code e-mail) restent ici.
+                val currentHost = Uri.parse(view?.url.orEmpty()).host?.lowercase(Locale.ROOT).orEmpty()
+                val fromPrSocial = currentHost == "pr.social" || currentHost.endsWith(".pr.social")
+                if (isMain && site == SiteTarget.PR_SOCIAL && fromPrSocial && targetUrl.contains("instagram.com")) {
                     onRouteToSite(SiteTarget.INSTAGRAM, targetUrl)
                     return true
                 }
