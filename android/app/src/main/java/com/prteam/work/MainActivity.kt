@@ -638,18 +638,23 @@ class MainActivity : Activity(), WebViewAccessor {
         notifyApp("updateBotLog", JSONObject.quote(message))
     }
 
-    companion object {
+        companion object {
         private const val SCHEME_HTTPS = "https://"
         private const val APP_HOST = "appassets.androidplatform.net"
         private const val APP_URL = SCHEME_HTTPS + APP_HOST + "/index.html"
-        private const val PR_ROOT_URL = SCHEME_HTTPS + "pr.social"
-        private const val TASKS_URL = SCHEME_HTTPS + "pr.social/tasks"
-        private const val PR_LOGIN_URL = SCHEME_HTTPS + "pr.social/login?lang=fr"
+        private const val PR_DOMAIN = "pr.social"
+        private const val IG_DOMAIN = "https://instagram.com"
+        private const val GOOGLE_DOMAIN = "https://google.com"
+
+        private const val PR_ROOT_URL = SCHEME_HTTPS + PR_DOMAIN
+        private const val TASKS_URL = SCHEME_HTTPS + PR_DOMAIN + "/tasks"
+        private const val PR_LOGIN_URL = SCHEME_HTTPS + PR_DOMAIN + "/login?lang=fr"
         private const val IG_APEX_URL = SCHEME_HTTPS + "instagram.com"
-        private const val IG_HOME_URL = SCHEME_HTTPS + "https://instagram.com"
-        private const val IG_LOGIN_URL = SCHEME_HTTPS + "https://www.instagram.com/accounts/login/"
-        private const val GOOGLE_HOME = SCHEME_HTTPS + "https://google.com"
-        private const val GOOGLE_SEARCH_URL = SCHEME_HTTPS + "https://www.google.com/search?q="
+        private const val IG_HOME_URL = SCHEME_HTTPS + IG_DOMAIN + "/"
+        private const val IG_LOGIN_URL = SCHEME_HTTPS + IG_DOMAIN + "/accounts/login/"
+        private const val GOOGLE_HOME = SCHEME_HTTPS + GOOGLE_DOMAIN + "/webhp?hl=fr"
+        private const val GOOGLE_SEARCH_URL = SCHEME_HTTPS + GOOGLE_DOMAIN + "/search?hl=fr&q="
+
         private val HOST_REGEX = Regex("^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+([/:?#].*)?$")
         private const val SITE_PRSOCIAL = "prsocial"
         private const val SITE_INSTAGRAM = "instagram"
