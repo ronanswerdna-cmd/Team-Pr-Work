@@ -283,18 +283,27 @@ class MainActivity : Activity(), WebViewAccessor {
         }
         topBar.addView(homeBtn)
 
-        browserUrlInput = EditText(this).apply {
+                browserUrlInput = EditText(this).apply {
             hint = "Rechercher ou saisir une URL"
             setHintTextColor(COLOR_MUTED)
             setTextColor(COLOR_FOREGROUND)
             textSize = 13f
             isSingleLine = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setSelectAllOnFocus(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
             background = pill(COLOR_SURFACE, COLOR_BORDER, 10)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
                 leftMargin = dp(6)
                 rightMargin = dp(6)
+            }
+            setOnClickListener {
+                requestFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
             }
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
@@ -638,13 +647,13 @@ class MainActivity : Activity(), WebViewAccessor {
         notifyApp("updateBotLog", JSONObject.quote(message))
     }
 
-        companion object {
+            companion object {
         private const val SCHEME_HTTPS = "https://"
         private const val APP_HOST = "appassets.androidplatform.net"
         private const val APP_URL = SCHEME_HTTPS + APP_HOST + "/index.html"
         private const val PR_DOMAIN = "pr.social"
-        private const val IG_DOMAIN = "https://instagram.com"
-        private const val GOOGLE_DOMAIN = "https://google.com"
+        private const val IG_DOMAIN = "www" + ".instagram.com"
+        private const val GOOGLE_DOMAIN = "www" + ".google.com"
 
         private const val PR_ROOT_URL = SCHEME_HTTPS + PR_DOMAIN
         private const val TASKS_URL = SCHEME_HTTPS + PR_DOMAIN + "/tasks"
