@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.os.Message
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.*
@@ -117,9 +116,9 @@ object KeepAliveWebViewFactory {
             domStorageEnabled = true
             databaseEnabled = true
             loadsImagesAutomatically = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            setSupportMultipleWindows(false)
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -178,28 +177,6 @@ object KeepAliveWebViewFactory {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
-            override fun onCreateWindow(
-                view: WebView?,
-                isDialog: Boolean,
-                isUserGesture: Boolean,
-                resultMsg: Message?
-            ): Boolean {
-                val newWebView = WebView(context)
-                newWebView.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                        val popupUrl = req?.url?.toString()
-                        if (!popupUrl.isNullOrBlank() && popupUrl.startsWith("http")) {
-                            view?.loadUrl(popupUrl)
-                        }
-                        return true
-                    }
-                }
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                transport.webView = newWebView
-                resultMsg.sendToTarget()
-                return true
-            }
-
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 onProgress?.invoke(newProgress)
             }

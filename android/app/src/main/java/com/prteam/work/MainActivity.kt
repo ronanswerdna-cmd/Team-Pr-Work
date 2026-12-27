@@ -486,7 +486,7 @@ class MainActivity : Activity(), WebViewAccessor {
         checkInitialLogins()
     }
 
-    private fun handleBrowserPage(url: String) {
+        private fun handleBrowserPage(url: String) {
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase().orEmpty()
         val path = uri.path?.lowercase().orEmpty()
@@ -499,7 +499,7 @@ class MainActivity : Activity(), WebViewAccessor {
         }
 
         if ((host == "instagram.com" || host.endsWith(".instagram.com")) &&
-            closeOnLogin && browserSite == SITE_INSTAGRAM && !path.contains("/accounts/login") && hasInstagramSession()
+            closeOnLogin && browserSite == SITE_INSTAGRAM && hasInstagramSession()
         ) {
             ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
             completeLogin(SITE_INSTAGRAM)
