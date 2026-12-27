@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>PR Work</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: #121316; color: #F3F4F6; min-height: 100vh; padding: 16px; padding-bottom: 95px; }
+  
+  #splash { position: fixed; inset: 0; background: #121316; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.35s; }
+  .logo-badge { width: 76px; height: 76px; border-radius: 20px; background: linear-gradient(135deg, #FF5722, #FF8A65); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 26px; color: #fff; box-shadow: 0 8px 24px rgba(255,87,34,0.4); }
+  .splash-title { margin-top: 16px; font-size: 21px; font-weight: 800; letter-spacing: 1px; color: #fff; }
+  .splash-sub { margin-top: 6px; font-size: 12px; color: #8D94A1; }
+
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-icon { width: 40px; height: 40px; border-radius: 11px; background: #FF5722; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 15px; color: #fff; }
+  .brand-team { font-size: 11px; color: #FF5722; font-weight: 800; letter-spacing: 0.5px; }
+  .brand-name { font-size: 18px; font-weight: 800; }
+  .status-pill { padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; background: #23272F; color: #8D94A1; border: 1px solid #2A2F38; }
+  .status-pill.running { background: rgba(16,185,129,0.15); color: #10B981; border-color: #10B981; }
+  .card { background: #191C21; border: 1px solid #2A2F38; border-radius: 16px; padding: 14px; margin-bottom: 14px; }
+  .section-title { font-size: 12px; font-weight: 700; color: #8D94A1; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; display: flex; justify-content: space-between; }
+
+  .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+  .search-input { flex: 1; background: #121316; border: 1px solid #2A2F38; border-radius: 10px; padding: 11px 12px; color: #fff; font-size: 13px; outline: none; }
+  .search-btn { background: #FF5722; border: none; border-radius: 10px; padding: 0 16px; color: #fff; font-weight: 700; font-size: 13px; }
+  .quick-links { display: flex; gap: 8px; }
+  .chip { flex: 1; background: #23272F; border: 1px solid #2A2F38; border-radius: 8px; padding: 9px 4px; color: #F3F4F6; font-size: 12px; font-weight: 600; text-align: center; }
+
+  .conn-btn { width: 100%; background: #23272F; border: 1px solid #2A2F38; border-radius: 12px; padding: 12px; display: flex; align-items: center; justify-content: space-between; color: #fff; margin-bottom: 8px; text-align: left; }
+  .conn-btn:last-of-type { margin-bottom: 0; }
+  .conn-left { display: flex; align-items: center; gap: 10px; }
+  .conn-dot { width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; }
+  .dot-pr { background: rgba(255,87,34,0.2); color: #FF5722; }
+  .dot-ig { background: rgba(225,48,108,0.2); color: #E1306C; }
+  .conn-name { font-size: 14px; font-weight: 700; }
+  .conn-sub { font-size: 11px; color: #8D94A1; }
+  .badge-off { font-size: 11px; font-weight: 700; color: #EF4444; background: rgba(239,68,68,0.12); padding: 4px 8px; border-radius: 8px; }
+  .badge-on { font-size: 11px; font-weight: 700; color: #10B981; background: rgba(16,185,129,0.15); padding: 4px 8px; border-radius: 8px; }
+  .reset-link { text-align: right; margin-top: 10px; }
+  .reset-link span { font-size: 11px; color: #8D94A1; text-decoration: underline; }
+
+  .counter-box { text-align: center; padding: 8px 0; }
+  .counter-num { font-size: 28px; font-weight: 900; color: #FF5722; }
+  .counter-sub { font-size: 12px; color: #8D94A1; margin-top: 4px; }
+  .log-box { background: #121316; border: 1px solid #2A2F38; border-radius: 10px; padding: 10px; margin-top: 12px; font-size: 12px; color: #D1D5DB; min-height: 44px; }
+
+  .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 16px; background: #121316; border-top: 1px solid #2A2F38; }
+  .start-btn { width: 100%; padding: 15px; border-radius: 14px; border: none; font-size: 15px; font-weight: 800; letter-spacing: 0.5px; background: #2A2F38; color: #6B7280; }
+  .start-btn.ready { background: #FF5722; color: #FFFFFF; box-shadow: 0 6px 20px rgba(255,87,34,0.35); }
+  .start-btn.active { background: #DC2626; color: #FFFFFF; }
+</style>
+</head>
+<body>
+
+<div id="splash">
+  <div class="logo-badge">PR</div>
+  <div class="splash-title">PR TEAM</div>
+  <div class="splash-sub">PR Work Automation</div>
+</div>
+
+<div class="header">
+  <div class="brand">
+    <div class="brand-icon">PR</div>
+    <div>
+      <div class="brand-team">PR TEAM</div>
+      <div class="brand-name">PR Work</div>
+    </div>
+  </div>
+  <div id="topStatus" class="status-pill">En attente</div>
+</div>
+
+<div class="card">
+  <div class="section-title"><span>Navigateur intégré</span></div>
+  <div class="search-row">
+    <input id="urlInput" class="search-input" type="text" placeholder="Rechercher sur Google ou saisir une URL">
+    <button class="search-btn" onclick="goSearch()">Aller</button>
+  </div>
+  <div class="quick-links">
+    <div class="chip" onclick="openUrl('https://google.com')">Google</div>
+    <div class="chip" onclick="openUrl('https://instagram.com')">Instagram</div>
+    <div class="chip" onclick="openUrl('https://pr.social')">PR Social</div>
+  </div>
+</div>
+<div class="card">
+  <div class="section-title">
+    <span>Connexions mémorisées</span>
+    <span id="connCount">0 / 2 actifs</span>
+  </div>
+
+  <button class="conn-btn" onclick="connectSite('prsocial')">
+    <div class="conn-left">
+      <div class="conn-dot dot-pr">PR</div>
+      <div>
+        <div class="conn-name">1. Connecter PR.SOCIAL</div>
+        <div class="conn-sub">Compte de tâches rémunérées</div>
+      </div>
+    </div>
+    <span id="badgePr" class="badge-off">Non connecté</span>
+  </button>
+
+  <button class="conn-btn" onclick="connectSite('instagram')">
+    <div class="conn-left">
+      <div class="conn-dot dot-ig">IG</div>
+      <div>
+        <div class="conn-name">2. Connecter INSTAGRAM</div>
+        <div class="conn-sub">Compte utilisé pour s'abonner</div>
+      </div>
+    </div>
+    <span id="badgeIg" class="badge-off">Non connecté</span>
+  </button>
+
+  <div class="reset-link">
+    <span onclick="resetAccounts()">Réinitialiser / Changer de comptes</span>
+  </div>
+</div>
+
+<div class="card">
+  <div class="section-title"><span>Activité en direct</span></div>
+  <div class="counter-box">
+    <div id="taskCounter" class="counter-num">Tâche 0 terminée</div>
+    <div class="counter-sub">Arrière-plan • Rythme : 30s / tâche</div>
+  </div>
+  <div id="logBox" class="log-box">Connectez PR.SOCIAL et INSTAGRAM ci-dessus pour déverrouiller le bot.</div>
+</div>
+
+<div class="bottom-bar">
+  <button id="mainBtn" class="start-btn" disabled onclick="toggleBot()">▶ DÉMARRER LE BOT</button>
+</div>
+<script>
+  var prOk = false;
+  var igOk = false;
+  var isRunning = false;
+  var taskCount = 0;
+
+  setTimeout(function() {
+    var sp = document.getElementById('splash');
+    if (sp) { sp.style.opacity = '0'; setTimeout(function() { sp.style.display = 'none'; }, 350); }
+  }, 1500);
+
+  function openUrl(u) {
+    if (window.AndroidBridge && window.AndroidBridge.openBrowser) {
+      window.AndroidBridge.openBrowser(u);
+    }
+  }
+
+  function goSearch() {
+    var val = document.getElementById('urlInput').value.trim();
+    if (!val) return;
+    openUrl(val);
+  }
+
+  function connectSite(site) {
+    if (window.AndroidBridge && window.AndroidBridge.openLogin) {
+      window.AndroidBridge.openLogin(site);
+    }
+  }
+
+  function resetAccounts() {
+    if (window.AndroidBridge && window.AndroidBridge.resetAccounts) {
+      window.AndroidBridge.resetAccounts();
+    }
+  }
+
+  function refreshState() {
+    var count = (prOk ? 1 : 0) + (igOk ? 1 : 0);
+    document.getElementById('connCount').innerText = count + ' / 2 actifs';
+    var btn = document.getElementById('mainBtn');
+    if (prOk && igOk) {
+      btn.disabled = false;
+      if (!isRunning) {
+        btn.className = 'start-btn ready';
+        btn.innerText = '▶ DÉMARRER LE BOT';
+        document.getElementById('logBox').innerText = 'Les 2 comptes sont connectés et mémorisés. Appuyez sur Démarrer !';
+      }
+    } else {
+      btn.disabled = true;
+      btn.className = 'start-btn';
+      btn.innerText = '▶ DÉMARRER LE BOT';
+    }
+  }
+
+  function toggleBot() {
+    if (!prOk || !igOk) return;
+    isRunning = !isRunning;
+    var btn = document.getElementById('mainBtn');
+    var pill = document.getElementById('topStatus');
+    if (isRunning) {
+      btn.className = 'start-btn active';
+      btn.innerText = '⏹ ARRÊTER LE BOT';
+      pill.className = 'status-pill running';
+      pill.innerText = 'En cours';
+      document.getElementById('logBox').innerText = 'Démarrage des tâches en arrière-plan (30s / tâche)...';
+    } else {
+      btn.className = 'start-btn ready';
+      btn.innerText = '▶ DÉMARRER LE BOT';
+      pill.className = 'status-pill';
+      pill.innerText = 'En pause';
+      document.getElementById('logBox').innerText = 'Bot mis en pause.';
+    }
+    if (window.AndroidBridge && window.AndroidBridge.toggleBot) {
+      window.AndroidBridge.toggleBot(isRunning);
+    }
+  }
+
+  window.setPrConnected = function(v) {
+    prOk = !!v;
+    var b = document.getElementById('badgePr');
+    b.className = prOk ? 'badge-on' : 'badge-off';
+    b.innerText = prOk ? '● Connecté' : 'Non connecté';
+    refreshState();
+  };
+
+  window.setIgConnected = function(v) {
+    igOk = !!v;
+    var b = document.getElementById('badgeIg');
+    b.className = igOk ? 'badge-on' : 'badge-off';
+    b.innerText = igOk ? '● Connecté' : 'Non connecté';
+    refreshState();
+  };
+
+  window.updateBotStatus = function(status) {
+    var pill = document.getElementById('topStatus');
+    var btn = document.getElementById('mainBtn');
+    if (status === 'running') {
+      isRunning = true;
+      pill.className = 'status-pill running';
+      pill.innerText = 'En cours';
+      btn.className = 'start-btn active';
+      btn.innerText = '⏹ ARRÊTER LE BOT';
+    } else {
+      isRunning = false;
+      pill.className = 'status-pill';
+      pill.innerText = 'En pause';
+      if (prOk && igOk) {
+        btn.className = 'start-btn ready';
+        btn.innerText = '▶ DÉMARRER LE BOT';
+      }
+    }
+  };
+
+  window.updateTaskCount = function(n) {
+    taskCount = n;
+    document.getElementById('taskCounter').innerText = 'Tâche ' + taskCount + ' terminée';
+  };
+
+  window.updateBotLog = function(msg) {
+    document.getElementById('logBox').innerText = msg;
+    if (msg && msg.indexOf('Tâche ') !== -1 && msg.indexOf('terminée') !== -1) {
+      document.getElementById('taskCounter').innerText = msg.replace('!', '').trim();
+    }
+  };
+</script>
+</body>
+</html>
