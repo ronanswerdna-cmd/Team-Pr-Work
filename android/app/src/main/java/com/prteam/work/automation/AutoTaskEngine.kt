@@ -20,7 +20,7 @@ class AutoTaskEngine(
     private val onLog: (level: String, source: String, site: String, message: String) -> Unit,
     private val onToast: (String) -> Unit
 ) {
-    private val _state = MutableStateFlow(AutoRunnerState())
+    private val _state = MutableStateFlow(AutoRunnerState(cooldownSeconds = 3, maxTasksPerSession = 9999))
     val state: StateFlow<AutoRunnerState> = _state.asStateFlow()
 
     private var runnerJob: Job? = null
@@ -47,12 +47,13 @@ class AutoTaskEngine(
     }
 
     fun setCooldownSeconds(seconds: Int) {
-        _state.update { it.copy(cooldownSeconds = seconds.coerceIn(6, 30)) }
+        _state.update { it.copy(cooldownSeconds = seconds.coerceIn(1, 30)) }
     }
 
     fun setMaxTasks(max: Int) {
-        _state.update { it.copy(maxTasksPerSession = max.coerceIn(1, 100)) }
+        _state.update { it.copy(maxTasksPerSession = max.coerceIn(1, 99999)) }
     }
+
     fun onPageFinished(site: SiteTarget, url: String) {
         when (site) {
             SiteTarget.INSTAGRAM -> {
@@ -155,6 +156,20 @@ class AutoTaskEngine(
         }
         onLog("INFO", "PR SRY", "Système", reason)
     }
+    private suspend fun ensureOnPrTasksPage(prView: WebView) {
+        val currentUrl = withTimeoutOrNull(2000L) {
+            suspendCancellableCoroutine { cont ->
+                mainHandler.post {
+                    if (cont.isActive) cont.resume(prView.url.orEmpty())
+                }
+            }
+        }.orEmpty()
+        if (!currentUrl.contains("pr.social/tasks")) {
+            reloadUrlAndWait(prView, PR_TASKS_URL, isPr = true)
+            delay(800L)
+        }
+    }
+
     private suspend fun runLoop(acc: WebViewAccessor) {
         val prView = acc.getWebView(SiteTarget.PR_SOCIAL) ?: return
         val igView = acc.getWebView(SiteTarget.INSTAGRAM) ?: return
@@ -172,12 +187,7 @@ class AutoTaskEngine(
         while (currentCoroutineContext().isActive && _state.value.isRunning) {
             val st = _state.value
 
-            if (st.completedInSession > 0 && st.completedInSession % BATCH_TASK_LIMIT == 0 && tasksSinceStatsSync > 0) {
-                tasksSinceStatsSync = 0
-                executeBatchCooldownWithWarmup(prView, igView)
-                _state.update { it.copy(cycleNumber = it.cycleNumber + 1) }
-                continue
-            }
+            ensureOnPrTasksPage(prView)
 
             updatePhase(RunnerPhase.SELECTING, "Scan des tâches disponibles...")
             val modeArg = when (st.mode) {
@@ -198,7 +208,7 @@ class AutoTaskEngine(
                 val pauseSec = computeAntiBanPauseSeconds(detectedSec)
                 onLog("WARN", "Anti-Ban", "PR.SOCIAL", "Pause détectée (${detectedSec}s) -> attente ${pauseSec}s")
                 waitSafetyCooldown(pauseSec, "Pause anti-ban")
-                reloadUrlAndWait(prView, "https://pr.social", isPr = true)
+                reloadUrlAndWait(prView, PR_TASKS_URL, isPr = true)
                 continue
             }
 
@@ -207,11 +217,12 @@ class AutoTaskEngine(
                 updatePhase(RunnerPhase.SELECTING, "Aucune tâche (tentative #$emptyReloadCount)...")
                 if (emptyReloadCount >= 4) {
                     emptyReloadCount = 0
-                    waitSafetyCooldown(60, "Aucune tâche disponible, pause")
+                    stop("Toutes les tâches disponibles sont terminées !")
+                    return
                 } else {
-                    delay(4000L)
+                    delay(3000L)
                 }
-                reloadUrlAndWait(prView, "https://pr.social", isPr = true)
+                reloadUrlAndWait(prView, PR_TASKS_URL, isPr = true)
                 continue
             }
 
@@ -221,7 +232,7 @@ class AutoTaskEngine(
             if (taskKey.isNotEmpty()) triedTaskKeys.add(taskKey)
 
             _state.update { it.copy(currentTaskKind = taskKind) }
-            delay(900L)
+            delay(700L)
 
             updatePhase(RunnerPhase.OPENING_PANEL, "Ouverture de la fiche ($taskKind)...")
             val panelObj = evalScriptJson(prView, "auto_panel.js")
@@ -231,7 +242,7 @@ class AutoTaskEngine(
                 cancelCurrentPrTask(prView)
                 continue
             }
-            delay(1000L)
+            delay(800L)
 
             updatePhase(RunnerPhase.EXTRACTING_LINK, "Extraction du lien Instagram...")
             val linkObj = evalScriptJson(prView, "auto_link.js")
@@ -266,7 +277,7 @@ class AutoTaskEngine(
                 }
                 IgOutcome.SUCCESS -> {
                     updatePhase(RunnerPhase.VERIFYING, "Validation sur PR.SOCIAL...")
-                    delay(1500L)
+                    delay(1200L)
                     val verified = verifyPrTask(prView)
                     if (verified) {
                         tasksSinceStatsSync++
@@ -288,7 +299,7 @@ class AutoTaskEngine(
                 }
             }
 
-            waitSafetyCooldown(_state.value.cooldownSeconds, "Prochaine tâche")
+            waitSafetyCooldown(3, "Prochaine tâche")
         }
     }
     private enum class IgOutcome { SUCCESS, RATE_LIMITED, NEEDS_LOGIN, SKIPPED }
@@ -366,34 +377,7 @@ class AutoTaskEngine(
             })();
         """.trimIndent()
         evalJsString(prView, js)
-        delay(1000L)
-    }
-
-    private suspend fun executeBatchCooldownWithWarmup(prView: WebView, igView: WebView) {
-        onLog("INFO", "Cycle", "Système", "50 tâches atteintes : pause de 15 min avec échauffement Instagram.")
-        reloadUrlAndWait(igView, "https://instagram.com", isPr = false)
-        var likesDone = 0
-
-        for (sec in BATCH_COOLDOWN_SECONDS downTo 1) {
-            if (!currentCoroutineContext().isActive || !_state.value.isRunning) break
-            _state.update {
-                it.copy(
-                    phase = if (sec > BATCH_COOLDOWN_SECONDS - WARMUP_DURATION_SECONDS) RunnerPhase.WARMUP else RunnerPhase.COOLDOWN,
-                    batchRestRemainingSeconds = sec,
-                    lastDetail = "Pause cycle : ${formatCountdownMmSs(sec)}"
-                )
-            }
-            if (sec % 75 == 0 && likesDone < MAX_WARMUP_LIKES) {
-                val res = evalScriptJson(igView, "auto_ig_warmup.js")
-                if (res?.optBoolean("liked", false) == true) {
-                    likesDone++
-                    onLog("INFO", "Warmup", "Instagram", "Échauffement : like #$likesDone effectué")
-                }
-            }
-            delay(1000L)
-        }
-        _state.update { it.copy(batchRestRemainingSeconds = 0) }
-        reloadUrlAndWait(prView, "https://pr.social", isPr = true)
+        delay(800L)
     }
 
     private suspend fun waitSafetyCooldown(seconds: Int, prefix: String) {
@@ -506,7 +490,8 @@ class AutoTaskEngine(
     }
 
     companion object {
-        const val BATCH_TASK_LIMIT = 50
+        private const val PR_TASKS_URL = "https://pr.social"
+        const val BATCH_TASK_LIMIT = 99999
         const val BATCH_COOLDOWN_SECONDS = 900
         const val WARMUP_DURATION_SECONDS = 300
         const val MAX_WARMUP_LIKES = 3
@@ -525,8 +510,8 @@ class AutoTaskEngine(
         }
 
         fun formatCountdownMmSs(totalSeconds: Int): String {
-val safe = totalSeconds.coerceAtLeast(0)
-return String.format(Locale.US, "%02d:%02d", safe / 60, safe % 60)
+            val safe = totalSeconds.coerceAtLeast(0)
+            return String.format(Locale.US, "%02d:%02d", safe / 60, safe % 60)
+        }
     }
-  }
 }
