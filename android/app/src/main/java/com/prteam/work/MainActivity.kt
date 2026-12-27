@@ -281,7 +281,7 @@ class MainActivity : Activity(), WebViewAccessor {
         }
         topBar.addView(homeBtn)
 
-                browserUrlInput = EditText(this).apply {
+        browserUrlInput = EditText(this).apply {
             hint = "Rechercher ou saisir une URL"
             setHintTextColor(COLOR_MUTED)
             setTextColor(COLOR_FOREGROUND)
@@ -436,7 +436,6 @@ class MainActivity : Activity(), WebViewAccessor {
             onRouteToSite = { _, _ -> },
             onLog = { _, _ -> }
         )
-        // Aucun chargement pendant la connexion ni sans session
         val loggingIn = closeOnLogin && browserSite == SITE_INSTAGRAM
         if (!loggingIn && hasInstagramSession()) web.loadUrl(IG_HOME_URL)
         bgIgWeb = web
@@ -490,7 +489,7 @@ class MainActivity : Activity(), WebViewAccessor {
         checkInitialLogins()
     }
 
-        private fun handleBrowserPage(url: String) {
+    private fun handleBrowserPage(url: String) {
         val uri = Uri.parse(url)
         val host = uri.host?.lowercase().orEmpty()
         val path = uri.path?.lowercase().orEmpty()
@@ -516,7 +515,7 @@ class MainActivity : Activity(), WebViewAccessor {
         return cookie.length > 25
     }
 
-        private fun hasInstagramSession(): Boolean {
+    private fun hasInstagramSession(): Boolean {
         val cm = CookieManager.getInstance()
         val c1 = cm.getCookie(IG_HOME_URL) ?: ""
         val c2 = cm.getCookie(IG_APEX_URL) ?: ""
@@ -566,6 +565,7 @@ class MainActivity : Activity(), WebViewAccessor {
             if (browserOpen && !engine.state.value.isRunning) hideBrowser()
         }, 600)
     }
+
     private fun startBot() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             pushAppLog("Autorisez 'Superposer aux autres applis' puis cliquez à nouveau sur Démarrer.")
@@ -573,6 +573,11 @@ class MainActivity : Activity(), WebViewAccessor {
             return
         }
         ensureBackgroundIgWebView().loadUrl(IG_HOME_URL)
+        browserSite = SITE_PRSOCIAL
+        closeOnLogin = false
+        browserOpen = true
+        browserLayer.visibility = View.VISIBLE
+        browserUrlInput.setText(TASKS_URL)
         browserWeb.loadUrl(TASKS_URL)
         mainHandler.postDelayed({
             engine.start()
@@ -582,7 +587,6 @@ class MainActivity : Activity(), WebViewAccessor {
     private fun stopBot() {
         engine.stop("Bot en pause")
     }
-
     private fun setBrowserStatus(text: String) {
         browserStatus.text = text
         browserStatus.visibility = if (browserOpen) View.VISIBLE else View.GONE
@@ -651,7 +655,7 @@ class MainActivity : Activity(), WebViewAccessor {
         notifyApp("updateBotLog", JSONObject.quote(message))
     }
 
-            companion object {
+    companion object {
         private const val SCHEME_HTTPS = "https://"
         private const val APP_HOST = "appassets.androidplatform.net"
         private const val APP_URL = SCHEME_HTTPS + APP_HOST + "/index.html"
