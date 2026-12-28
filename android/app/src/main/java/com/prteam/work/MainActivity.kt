@@ -405,8 +405,9 @@ class MainActivity : Activity(), WebViewAccessor {
                     engine.onPageFinished(site, url)
                 }
             },
-            onRouteToSite = { target, url ->
+               onRouteToSite = { target, url ->
                 if (target == SiteTarget.INSTAGRAM) {
+                    engine.onCapturedTargetUrl(url)
                     runOnUiThread { ensureBackgroundIgWebView().loadUrl(url) }
                 }
             },

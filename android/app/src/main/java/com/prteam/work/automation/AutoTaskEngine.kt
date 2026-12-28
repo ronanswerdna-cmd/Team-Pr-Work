@@ -19,7 +19,7 @@ class AutoTaskEngine(
     private val onLog: (level: String, source: String, site: String, message: String) -> Unit,
     private val onToast: (String) -> Unit
 ) {
-    private val _state = MutableStateFlow(AutoRunnerState(cooldownSeconds = 3, maxTasksPerSession = 99999))
+    private val _state = MutableStateFlow(AutoRunnerState(cooldownSeconds = 2, maxTasksPerSession = 99999))
     val state: StateFlow<AutoRunnerState> = _state.asStateFlow()
 
     private var runnerJob: Job? = null
@@ -30,6 +30,7 @@ class AutoTaskEngine(
     @Volatile private var igPageLoadToken = 0L
     @Volatile private var prPageLoadToken = 0L
     @Volatile private var lastLoadedIgUrl = ""
+    @Volatile private var capturedIgUrlFromRoute = ""
     private var tasksSinceStatsSync = 0
 
     fun attachAccessor(acc: WebViewAccessor) {
@@ -38,6 +39,12 @@ class AutoTaskEngine(
 
     fun detachAccessor() {
         this.accessor = null
+    }
+
+    fun onCapturedTargetUrl(url: String) {
+        if (url.contains("instagram.com")) {
+            capturedIgUrlFromRoute = url.trim()
+        }
     }
 
     fun setMode(mode: TaskMode) {
@@ -171,7 +178,7 @@ class AutoTaskEngine(
     private suspend fun syncModeFlags(prView: WebView, mode: TaskMode) {
         val allowFollow = mode == TaskMode.FOLLOW_ONLY || mode == TaskMode.FOLLOW_THEN_LIKE
         val allowLike = mode == TaskMode.LIKE_ONLY || mode == TaskMode.FOLLOW_THEN_LIKE
-        evalJsString(prView, "window.__pbAllowFollow=$allowFollow;window.__pbAllowLike=$allowLike;")
+        evalJsString(prView, "window.__pbAllowFollow=$allowFollow;window.__pbAllowLike=$allowLike;window.__pbForceCancel=false;")
     }
 
     private suspend fun runLoop(acc: WebViewAccessor) {
@@ -250,8 +257,13 @@ class AutoTaskEngine(
             }
 
             updatePhase(RunnerPhase.EXTRACTING_LINK, "Démarrage tâche & extraction lien...")
+            capturedIgUrlFromRoute = ""
             var igUrl = ""
-            for (linkAttempt in 1..4) {
+            for (linkAttempt in 1..5) {
+                if (capturedIgUrlFromRoute.contains("instagram.com")) {
+                    igUrl = capturedIgUrlFromRoute
+                    break
+                }
                 val linkObj = evalScriptJson(prView, "auto_link.js")
                 val linkStatus = linkObj?.optString("r") ?: ""
                 val extracted = (linkObj?.optString("u", "")?.ifEmpty { linkObj.optString("url", "") })?.trim() ?: ""
@@ -262,7 +274,6 @@ class AutoTaskEngine(
                 if (linkStatus == "skipped" || linkStatus == "next_task") {
                     break
                 }
-                // Si auto_link.js vient de cliquer sur "Commencer · $0.0024" (r == "waiting"), attendre l'apparition du lien
                 delay(1400L)
             }
 
@@ -334,13 +345,20 @@ class AutoTaskEngine(
         val actionScript = if (isFollow) "auto_ig_follow.js" else "ig_like.js"
         val stateScript = if (isFollow) "auto_ig_state.js" else "ig_like_state.js"
 
-        for (attempt in 1..3) {
+        for (attempt in 1..4) {
             val res = evalScriptJson(igView, actionScript)
             val code = res?.optString("r") ?: ""
+            val isRate = res?.optBoolean("rate", false) == true
 
             if (code == "login" || code == "logged_out") return IgOutcome.NEEDS_LOGIN
-            if (code == "rate_limit" || code == "blocked" || code == "try_later") return IgOutcome.RATE_LIMITED
+            if (isRate || code == "rate_limit" || code == "blocked" || code == "try_later") return IgOutcome.RATE_LIMITED
             if (code == "not_found" || code == "unavailable" || code == "private") return IgOutcome.SKIPPED
+            if (code == "already") return IgOutcome.SUCCESS
+
+            if (code == "dismissed") {
+                delay(1200L)
+                continue
+            }
 
             if (res != null && res.has("cx") && res.has("cy")) {
                 val cx = res.optDouble("cx", 0.0)
@@ -356,8 +374,9 @@ class AutoTaskEngine(
 
             val check = evalScriptJson(igView, stateScript)
             val stateCode = check?.optString("r") ?: ""
+            if (check?.optBoolean("rate", false) == true) return IgOutcome.RATE_LIMITED
             if (stateCode == "login" || stateCode == "logged_out") return IgOutcome.NEEDS_LOGIN
-            if (stateCode == "following" || stateCode == "requested" || stateCode == "liked" || stateCode == "done" || code == "already") {
+            if (stateCode == "following" || stateCode == "requested" || stateCode == "liked" || stateCode == "done") {
                 return IgOutcome.SUCCESS
             }
 
@@ -367,36 +386,55 @@ class AutoTaskEngine(
     }
 
     private suspend fun verifyPrTask(prView: WebView): Boolean {
-        for (attempt in 1..4) {
+        for (attempt in 1..6) {
+            evalJsString(prView, "window.__pbVerifyMode='click';")
             val res = evalScriptJson(prView, "auto_verify.js") ?: return false
             val code = res.optString("r")
+            val obstacle = res.optString("obstacle")
+
             when (code) {
-                "ok", "verified", "done" -> return true
-                "wait" -> {
-                    val waitSec = res.optInt("seconds", 5).coerceIn(2, 20)
-                    waitSafetyCooldown(waitSec, "Attente vérification PR")
+                "confirmed", "ok", "verified", "done" -> return true
+                "clicked_verify" -> {
+                    delay(2500L)
+                    evalJsString(prView, "window.__pbVerifyMode='check_only';")
+                    val checkRes = evalScriptJson(prView, "auto_verify.js")
+                    val checkCode = checkRes?.optString("r") ?: ""
+                    val checkObs = checkRes?.optString("obstacle") ?: ""
+                    if (checkCode == "confirmed") return true
+                    if (checkObs == "too_fast") {
+                        val waitSec = checkRes?.optInt("waitSeconds", 3)?.coerceIn(2, 15) ?: 3
+                        waitSafetyCooldown(waitSec, "Pause vérification")
+                    } else if (checkObs == "not_done" || checkObs == "expired") {
+                        return false
+                    }
                 }
-                "skip", "error", "failed" -> return false
-                else -> delay(2000L)
+                "wait_countdown" -> {
+                    val waitSec = res.optInt("waitSeconds", 3).coerceIn(1, 20)
+                    waitSafetyCooldown(waitSec, "Attente vérification")
+                }
+                "kept_task", "resumed" -> delay(1000L)
+                "obstacle" -> {
+                    if (obstacle == "expired" || obstacle == "not_done" || obstacle == "next_task_clicked") {
+                        return false
+                    }
+                    delay(1200L)
+                }
+                else -> {
+                    if (obstacle == "expired" || obstacle == "wrong_network") return false
+                    delay(1500L)
+                }
             }
         }
         return false
     }
 
     private suspend fun cancelCurrentPrTask(prView: WebView) {
-        val js = """
-            (function(){
-                var btns = Array.from(document.querySelectorAll('button, a'));
-                var cancel = btns.find(function(b){
-                    var t = (b.innerText || '').toLowerCase();
-                    return t.includes('annuler') || t.includes('ignorer') || t.includes('skip') || t.includes('passer') || t === 'fermer' || t === 'close';
-                });
-                if(cancel){ cancel.click(); return 'clicked'; }
-                return 'none';
-            })();
-        """.trimIndent()
-        evalJsString(prView, js)
-        delay(800L)
+        evalJsString(prView, "window.__pbForceCancel=true;")
+        evalScriptJson(prView, "auto_panel.js")
+        delay(600L)
+        evalScriptJson(prView, "auto_panel.js")
+        evalJsString(prView, "window.__pbForceCancel=false;")
+        delay(600L)
     }
 
     private suspend fun waitSafetyCooldown(seconds: Int, prefix: String) {
