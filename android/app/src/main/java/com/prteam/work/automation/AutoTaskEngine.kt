@@ -8,7 +8,6 @@ import android.view.MotionEvent
 import android.webkit.WebView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Locale
@@ -20,14 +19,13 @@ class AutoTaskEngine(
     private val onLog: (level: String, source: String, site: String, message: String) -> Unit,
     private val onToast: (String) -> Unit
 ) {
-    private val _state = MutableStateFlow(AutoRunnerState(cooldownSeconds = 3, maxTasksPerSession = 9999))
+    private val _state = MutableStateFlow(AutoRunnerState(cooldownSeconds = 3, maxTasksPerSession = 99999))
     val state: StateFlow<AutoRunnerState> = _state.asStateFlow()
 
     private var runnerJob: Job? = null
     private var accessor: WebViewAccessor? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scriptCache = mutableMapOf<String, String>()
-    private val triedTaskKeys = mutableSetOf<String>()
 
     @Volatile private var igPageLoadToken = 0L
     @Volatile private var prPageLoadToken = 0L
@@ -170,6 +168,12 @@ class AutoTaskEngine(
         }
     }
 
+    private suspend fun syncModeFlags(prView: WebView, mode: TaskMode) {
+        val allowFollow = mode == TaskMode.FOLLOW_ONLY || mode == TaskMode.FOLLOW_THEN_LIKE
+        val allowLike = mode == TaskMode.LIKE_ONLY || mode == TaskMode.FOLLOW_THEN_LIKE
+        evalJsString(prView, "window.__pbAllowFollow=$allowFollow;window.__pbAllowLike=$allowLike;")
+    }
+
     private suspend fun runLoop(acc: WebViewAccessor) {
         val prView = acc.getWebView(SiteTarget.PR_SOCIAL) ?: return
         val igView = acc.getWebView(SiteTarget.INSTAGRAM) ?: return
@@ -180,31 +184,27 @@ class AutoTaskEngine(
 
         evalScriptRaw(igView, "stealth.js")
         evalScriptRaw(prView, "auto_start.js")
-        delay(800L)
+        delay(600L)
 
         var emptyReloadCount = 0
 
         while (currentCoroutineContext().isActive && _state.value.isRunning) {
             val st = _state.value
-
             ensureOnPrTasksPage(prView)
+            syncModeFlags(prView, st.mode)
 
             updatePhase(RunnerPhase.SELECTING, "Scan des tâches disponibles...")
-            val modeArg = when (st.mode) {
-                TaskMode.FOLLOW_ONLY -> "follow"
-                TaskMode.LIKE_ONLY -> "like"
-                TaskMode.FOLLOW_THEN_LIKE -> "both"
-            }
-            val triedJson = JSONObject.quote(JSONArray(triedTaskKeys.toList()).toString())
-            val selectCode = loadScript("auto_select.js") +
-                "\n;(function(){ try { if(typeof window.__pbSelectTask==='function'){ return JSON.stringify(window.__pbSelectTask('$modeArg', JSON.parse($triedJson))); } } catch(e){} return ''; })();"
-
-            val selectRes = evalJsString(prView, selectCode)
-            val selectObj = decodeJson(selectRes)
-
+            val selectObj = evalScriptJson(prView, "auto_select.js")
             val selStatus = selectObj?.optString("r") ?: ""
-            if (selStatus == "ban_pause" || selStatus == "cooldown") {
-                val detectedSec = selectObj?.optInt("seconds", 300) ?: 300
+
+            if (selStatus == "login") {
+                onLog("ERROR", "PR.SOCIAL", "PR.SOCIAL", "Connexion PR.SOCIAL requise !")
+                stop("Connexion PR.SOCIAL requise")
+                return
+            }
+
+            if (selStatus == "pr_pause" || selStatus == "ban_pause" || selStatus == "cooldown") {
+                val detectedSec = selectObj?.optInt("pauseSeconds", selectObj.optInt("seconds", 300)) ?: 300
                 val pauseSec = computeAntiBanPauseSeconds(detectedSec)
                 onLog("WARN", "Anti-Ban", "PR.SOCIAL", "Pause détectée (${detectedSec}s) -> attente ${pauseSec}s")
                 waitSafetyCooldown(pauseSec, "Pause anti-ban")
@@ -212,7 +212,12 @@ class AutoTaskEngine(
                 continue
             }
 
-            if (selStatus != "ok" && selStatus != "selected") {
+            if (selStatus == "scrolled" || selStatus == "closed" || selStatus == "next_task" || selStatus == "inprogress_alert") {
+                delay(700L)
+                continue
+            }
+
+            if (selStatus !in listOf("ok", "selected", "clicked", "open_panel", "continue", "pending_verify")) {
                 emptyReloadCount++
                 updatePhase(RunnerPhase.SELECTING, "Aucune tâche (tentative #$emptyReloadCount)...")
                 if (emptyReloadCount >= 4) {
@@ -220,33 +225,47 @@ class AutoTaskEngine(
                     stop("Toutes les tâches disponibles sont terminées !")
                     return
                 } else {
-                    delay(3000L)
+                    delay(2500L)
+                    reloadUrlAndWait(prView, PR_TASKS_URL, isPr = true)
+                    continue
                 }
-                reloadUrlAndWait(prView, PR_TASKS_URL, isPr = true)
-                continue
             }
 
             emptyReloadCount = 0
-            val taskKey = selectObj?.optString("key", "") ?: ""
-            val taskKind = selectObj?.optString("kind", "follow") ?: "follow"
-            if (taskKey.isNotEmpty()) triedTaskKeys.add(taskKey)
-
+            val taskKind = selectObj?.optString("k", selectObj.optString("kind", "follow")) ?: "follow"
             _state.update { it.copy(currentTaskKind = taskKind) }
-            delay(700L)
+            delay(800L)
 
             updatePhase(RunnerPhase.OPENING_PANEL, "Ouverture de la fiche ($taskKind)...")
             val panelObj = evalScriptJson(prView, "auto_panel.js")
             val panelStatus = panelObj?.optString("r") ?: ""
-            if (panelStatus == "skip" || panelStatus == "unsupported") {
+            if (panelStatus == "skip" || panelStatus == "skipped" || panelStatus == "unsupported") {
                 _state.update { it.copy(skippedInSession = it.skippedInSession + 1) }
                 cancelCurrentPrTask(prView)
                 continue
             }
-            delay(800L)
+            if (panelStatus == "next_task" || panelStatus == "inprogress_alert") {
+                delay(700L)
+                continue
+            }
 
-            updatePhase(RunnerPhase.EXTRACTING_LINK, "Extraction du lien Instagram...")
-            val linkObj = evalScriptJson(prView, "auto_link.js")
-            val igUrl = linkObj?.optString("url", "")?.trim() ?: ""
+            updatePhase(RunnerPhase.EXTRACTING_LINK, "Démarrage tâche & extraction lien...")
+            var igUrl = ""
+            for (linkAttempt in 1..4) {
+                val linkObj = evalScriptJson(prView, "auto_link.js")
+                val linkStatus = linkObj?.optString("r") ?: ""
+                val extracted = (linkObj?.optString("u", "")?.ifEmpty { linkObj.optString("url", "") })?.trim() ?: ""
+                if (extracted.contains("instagram.com")) {
+                    igUrl = extracted
+                    break
+                }
+                if (linkStatus == "skipped" || linkStatus == "next_task") {
+                    break
+                }
+                // Si auto_link.js vient de cliquer sur "Commencer · $0.0024" (r == "waiting"), attendre l'apparition du lien
+                delay(1400L)
+            }
+
             if (igUrl.isEmpty() || !igUrl.contains("instagram.com")) {
                 onLog("WARN", "auto_link", "PR.SOCIAL", "Lien Instagram introuvable, tâche ignorée.")
                 _state.update { it.copy(skippedInSession = it.skippedInSession + 1) }
@@ -299,7 +318,7 @@ class AutoTaskEngine(
                 }
             }
 
-            waitSafetyCooldown(3, "Prochaine tâche")
+            waitSafetyCooldown(2, "Prochaine tâche")
         }
     }
     private enum class IgOutcome { SUCCESS, RATE_LIMITED, NEEDS_LOGIN, SKIPPED }
@@ -370,7 +389,7 @@ class AutoTaskEngine(
                 var btns = Array.from(document.querySelectorAll('button, a'));
                 var cancel = btns.find(function(b){
                     var t = (b.innerText || '').toLowerCase();
-                    return t.includes('annuler') || t.includes('ignorer') || t.includes('skip') || t.includes('passer');
+                    return t.includes('annuler') || t.includes('ignorer') || t.includes('skip') || t.includes('passer') || t === 'fermer' || t === 'close';
                 });
                 if(cancel){ cancel.click(); return 'clicked'; }
                 return 'none';
